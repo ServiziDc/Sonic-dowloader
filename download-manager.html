@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>SonicDownloader — Download in corso</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background: #f4f5f7;
+    color: #1a1a2e;
+    height: 100vh;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  #header {
+    background: #fff; border-bottom: 1px solid #e2e4e9;
+    padding: 12px 16px; display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0;
+  }
+  #header .logo { width: 28px; height: 28px; border-radius: 50%; background: #e63946; display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;flex-shrink:0; }
+  #header .title { font-weight: 700; font-size: 14px; }
+  #header .sub { font-size: 11px; color: #8a8f9c; }
+  #headerProg { flex: 1; }
+  #headerProgBar { height: 6px; background: #e8eaf0; border-radius: 99px; overflow: hidden; }
+  #headerProgFill { height: 100%; width: 0%; background: linear-gradient(90deg,#e63946,#ff6b7a); transition: width .3s; }
+  #headerProgText { font-size: 11px; color: #6b7080; margin-top: 3px; text-align: right; }
+  #stopBtn {
+    background: #fff; border: 1px solid #e2e4e9; border-radius: 7px;
+    padding: 7px 14px; font-size: 12px; font-weight: 600; color: #d32f3c;
+    cursor: pointer; flex-shrink: 0;
+  }
+  #stopBtn:hover { background: #fdeceb; }
+  /* Finestra senza cornice nativa: la titlebar (#header) diventa l'area
+     trascinabile, i controlli al suo interno restano cliccabili. */
+  #header { -webkit-app-region: drag; }
+  #header button { -webkit-app-region: no-drag; }
+  #winBtn {
+    flex-shrink: 0; width: 26px; height: 26px; border-radius: 7px;
+    border: 1px solid #e2e4e9; background: #fff; color: #6b7080;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  #winBtn:hover { background: #eef0f4; }
+
+  #list { flex: 1; overflow-y: auto; background: #f4f5f7; }
+  .item {
+    display: flex; align-items: center; gap: 12px;
+    background: #fff; margin: 8px 12px; border-radius: 10px;
+    padding: 10px 14px; box-shadow: 0 1px 2px rgba(0,0,0,.04);
+    border: 1px solid #eceef2;
+  }
+  .item.done { opacity: .85; }
+  .item.error { border-color: #f5c2c7; background: #fff7f7; }
+  .thumb {
+    width: 64px; height: 64px; border-radius: 8px; flex-shrink: 0;
+    background: #1a1a2e center/cover no-repeat;
+    display: flex; align-items: center; justify-content: center;
+    position: relative; overflow: hidden;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .thumb .playicon {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,.25); color: #fff; font-size: 20px;
+  }
+  .thumb .spinner {
+    width: 20px; height: 20px; border: 3px solid rgba(255,255,255,.35);
+    border-top-color: #fff; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .info { flex: 1; min-width: 0; }
+  .info .name { font-size: 13px; font-weight: 600; color: #1a1a2e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .info .meta { font-size: 11px; color: #8a8f9c; margin-top: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .info .meta .sep { color: #d5d8de; }
+  .info .status-badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 99px;
+    background: #e8f7ee; color: #1a9a52;
+  }
+  .info .status-badge.working { background: #fff3e0; color: #e08a00; }
+  .info .status-badge.error { background: #fdeceb; color: #d32f3c; }
+  #emptyState {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 100%; color: #b0b4bd; gap: 8px; font-size: 13px;
+  }
+  #queueSection { display: none; margin: 8px 12px 0; }
+  #queueSection.show { display: block; }
+  #queueSection .queue-title { font-size: 11px; font-weight: 700; color: #8a8f9c; text-transform: uppercase; letter-spacing: .03em; margin: 6px 0 6px 2px; }
+  .queue-item {
+    display: flex; align-items: center; gap: 10px;
+    background: #fff; border: 1px dashed #d7dae2; border-radius: 8px;
+    padding: 8px 10px; margin-bottom: 6px; font-size: 12px; color: #4a4f5c;
+  }
+  .queue-item .q-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-item .q-remove {
+    flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; border: none;
+    background: #f4f5f7; color: #8a8f9c; cursor: pointer; font-size: 11px; line-height: 20px; text-align: center; padding: 0;
+  }
+  .queue-item .q-remove:hover { background: #fdeceb; color: #d32f3c; }
+  #footer {
+    background: #fff; border-top: 1px solid #e2e4e9; padding: 10px 16px;
+    font-size: 12px; color: #6b7080; display: flex; justify-content: space-between; flex-shrink: 0;
+  }
+
+
+/* SonicDownloader visual refresh — download manager window (CSS only) */
+body { background: radial-gradient(ellipse at 80% 0%,rgba(124,58,237,.16),transparent 40%),#090811; color:#f7f5ff; }
+#header { background:linear-gradient(100deg,#171020,#11101d); border-bottom:1px solid rgba(175,77,236,.35); color:#fff; position:relative; }
+#header::after { content:''; position:absolute; bottom:-1px; left:0; width:100%; height:2px; background:linear-gradient(90deg,#ff3154,#8b45ff,#28c7ff); opacity:.85; pointer-events:none; }
+#header .logo { background:linear-gradient(135deg,#ff3154,#8b45ff); box-shadow:0 0 16px rgba(255,49,84,.25); }
+#header .sub, #headerProgText { color:#b6a5d1; }
+#headerProgBar { background:#21182e; }
+#headerProgFill { background:linear-gradient(90deg,#ff3154,#d946ef,#28c7ff); }
+#stopBtn { background:#321322; border:1px solid #a72c50; color:#ff8095; border-radius:8px; }
+#stopBtn:hover { background:#4a172d; }
+#winBtn { background:#1c1530; border:1px solid #49345d; color:#cbbfe0; }
+#winBtn:hover { background:#2a1b3d; border-color:#a855f7; color:#fff; }
+#list { background:transparent; }
+.item { background:linear-gradient(145deg,#191426,#10101c); border:1px solid #443052; box-shadow:0 6px 18px rgba(0,0,0,.18); color:#f7f5ff; }
+.info .name { color:#fff; }
+.info .meta { color:#aaa1bf; }
+.info .status-badge { background:#0d352a; color:#6ee7b7; }
+.info .status-badge.working { background:#392b10; color:#fbbf24; }
+.info .status-badge.error { background:#421626; color:#ff8095; }
+.thumb { background-color:#171126; }
+#emptyState { color:#9f91b8; }
+#queueSection .queue-title { color:#b7a9ce; }
+.queue-item { background:#151120; border:1px dashed #62417b; color:#d8d1e5; }
+.queue-item .q-remove { background:#2a1729; color:#ff8095; }
+#footer { background:#11101d; border-top:1px solid #49345f; color:#b6a5d1; }
+::-webkit-scrollbar { width:9px; }
+::-webkit-scrollbar-track { background:#0b0a13; }
+::-webkit-scrollbar-thumb { background:#56336f; border:2px solid #0b0a13; border-radius:99px; }
+svg.ico { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+svg.ico-sm { width: 13px; height: 13px; flex-shrink: 0; vertical-align: -2px; margin-right: 5px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="ico-download" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></symbol>
+    <symbol id="ico-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/></symbol>
+    <symbol id="ico-minimize" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+    <symbol id="ico-musicnote" viewBox="0 0 24 24"><path d="M10 17.5a2.5 2.5 0 1 1-2.5-2.5"/><path d="M10 17.5V5l9-1.6v11"/><path d="M18.5 14.9a2.5 2.5 0 1 1-2.5-2.4"/></symbol>
+  </defs>
+</svg>
+
+<div id="header">
+  <div class="logo"><svg class="ico" style="width:16px;height:16px"><use href="#ico-download"/></svg></div>
+  <div>
+    <div class="title">SonicDownloader</div>
+    <div class="sub" id="headerSub">In attesa...</div>
+  </div>
+  <div id="headerProg">
+    <div id="headerProgBar"><div id="headerProgFill"></div></div>
+    <div id="headerProgText">0 / 0</div>
+  </div>
+  <button id="winBtn" title="Riduci a icona"><svg class="ico" style="width:12px;height:12px"><use href="#ico-minimize"/></svg></button>
+  <button id="stopBtn"><svg class="ico ico-sm"><use href="#ico-stop"/></svg>Ferma</button>
+</div>
+
+<div id="queueSection">
+  <div class="queue-title">⏭ In coda</div>
+  <div id="queueList"></div>
+</div>
+
+<div id="list">
+  <div id="emptyState"><svg class="ico ico-sm"><use href="#ico-musicnote"/></svg>In attesa del primo brano...</div>
+</div>
+
+<div id="footer">
+  <span id="footerLeft">0 completati</span>
+  <span id="footerRight">Cartella: —</span>
+</div>
+
+<script>
+const list = document.getElementById('list');
+const items = {}; // key: index -> { el, data }
+let total = 0;
+let doneCount = 0;
+let destFolder = '';
+
+function fmtBytes(b) {
+  if (!b) return '';
+  if (b < 1024*1024) return (b/1024).toFixed(0) + ' KB';
+  return (b/1024/1024).toFixed(1) + ' MB';
+}
+function fmtDuration(sec) {
+  if (!sec) return '';
+  sec = Math.round(sec);
+  const m = Math.floor(sec/60), s = sec%60;
+  return m + ':' + String(s).padStart(2,'0');
+}
+
+function updateHeader() {
+  document.getElementById('headerSub').textContent =
+    total === 0 ? 'Nessun download in corso' :
+    (doneCount >= total ? '✔ Completato' : ('Scarico ' + doneCount + ' di ' + total + '...'));
+  const pct = total > 0 ? Math.round(doneCount/total*100) : 0;
+  document.getElementById('headerProgFill').style.width = pct + '%';
+  document.getElementById('headerProgText').textContent = doneCount + ' / ' + total;
+  document.getElementById('footerLeft').textContent = doneCount + ' completati su ' + total;
+  document.getElementById('footerRight').textContent = 'Cartella: ' + destFolder;
+}
+
+function ensureItem(idx, data) {
+  if (items[idx]) return items[idx];
+  document.getElementById('emptyState')?.remove();
+
+  const el = document.createElement('div');
+  el.className = 'item';
+  el.innerHTML =
+    '<div class="thumb" id="thumb-' + idx + '"><div class="playicon"><svg class="ico" style="width:14px;height:14px"><use href="#ico-musicnote"/></svg></div></div>' +
+    '<div class="info">' +
+      '<div class="name" id="name-' + idx + '">' + (data.title || 'In ricerca...') + '</div>' +
+      '<div class="meta" id="meta-' + idx + '">' +
+        '<span class="status-badge working" id="badge-' + idx + '">In corso</span>' +
+      '</div>' +
+    '</div>';
+  list.appendChild(el);
+  items[idx] = { el };
+  return items[idx];
+}
+
+window.dlmgr.onInit(({ total: t, destFolder: df }) => {
+  total = t; destFolder = df;
+  updateHeader();
+});
+
+window.dlmgr.onItemStart(({ index, title, thumb }) => {
+  const it = ensureItem(index, { title });
+  if (title) document.getElementById('name-' + index).textContent = title;
+  if (thumb) {
+    const th = document.getElementById('thumb-' + index);
+    if (th) th.innerHTML = '<img src="' + thumb + '"><div class="playicon"><div class="spinner"></div></div>';
+  }
+});
+
+window.dlmgr.onItemDone(({ index, title, thumb, duration, sizeBytes, format, source, error }) => {
+  const it = ensureItem(index, { title });
+  const el = it.el;
+  if (title) document.getElementById('name-' + index).textContent = title;
+  const th = document.getElementById('thumb-' + index);
+  if (th) th.innerHTML = thumb ? ('<img src="' + thumb + '">') : '<div class="playicon"><svg class="ico" style="width:14px;height:14px"><use href="#ico-musicnote"/></svg></div>';
+
+  const metaEl = document.getElementById('meta-' + index);
+  if (error) {
+    el.classList.add('error');
+    metaEl.innerHTML = '<span class="status-badge error">Errore</span><span>' + error + '</span>';
+  } else {
+    el.classList.add('done');
+    const parts = [];
+    if (duration) parts.push(fmtDuration(duration));
+    if (sizeBytes) parts.push(fmtBytes(sizeBytes));
+    if (format) parts.push(format.toUpperCase());
+    if (source) parts.push(source);
+    metaEl.innerHTML = '<span class="status-badge">✔ Fatto</span>' +
+      parts.map(p => '<span class="sep">·</span><span>' + p + '</span>').join('');
+    doneCount++;
+    updateHeader();
+  }
+});
+
+// Rete di sicurezza: se il tracking dettagliato per-brano non è mai scattato
+// (successo generale confermato comunque), forziamo il contatore a mostrare
+// il completamento reale invece di restare bloccato a "0 di X".
+window.dlmgr.onBulkComplete(({ total }) => {
+  if (doneCount < total) {
+    doneCount = total;
+    document.getElementById('emptyState')?.remove();
+    if (Object.keys(items).length === 0) {
+      const el = document.createElement('div');
+      el.className = 'item done';
+      el.innerHTML =
+        '<div class="thumb"><div class="playicon">✔</div></div>' +
+        '<div class="info">' +
+          '<div class="name">Download completato</div>' +
+          '<div class="meta"><span class="status-badge">✔ ' + total + ' brani completati</span></div>' +
+        '</div>';
+      list.appendChild(el);
+    }
+    updateHeader();
+  }
+});
+
+window.dlmgr.onAllDone(() => {
+  document.getElementById('headerSub').textContent = '✔ Download completato';
+  document.getElementById('stopBtn').textContent = '✕ Chiudi';
+});
+
+document.getElementById('stopBtn').addEventListener('click', () => {
+  window.dlmgr.stopOrClose();
+});
+document.getElementById('winBtn').addEventListener('click', () => {
+  window.dlmgr.minimize();
+});
+
+// ── Coda: elenco di download in attesa (ancora non partiti) ──
+function escQ(s) { return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+window.dlmgr.onQueueUpdate(({ queue }) => {
+  const section = document.getElementById('queueSection');
+  const list = document.getElementById('queueList');
+  if (!queue || !queue.length) {
+    section.classList.remove('show');
+    list.innerHTML = '';
+    return;
+  }
+  section.classList.add('show');
+  list.innerHTML = queue.map(j => `
+    <div class="queue-item">
+      <span class="q-label">${escQ(j.label)}</span>
+      <button class="q-remove" data-id="${j.id}" title="Rimuovi dalla coda">✕</button>
+    </div>`).join('');
+  list.querySelectorAll('.q-remove').forEach(btn => {
+    btn.addEventListener('click', () => window.dlmgr.removeQueueItem(Number(btn.dataset.id)));
+  });
+});
+</script>
+</body>
+</html>
